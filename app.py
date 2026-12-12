@@ -1065,7 +1065,7 @@ def stats_export():
     conn = get_db()
     cur = conn.cursor()
     query = """
-        SELECT daily_token, vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
+        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
         FROM vehicle_qr
         WHERE generated_date = %s
     """
@@ -1073,7 +1073,7 @@ def stats_export():
     if truck_type:
         query += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY daily_token"
+    query += " ORDER BY id"
 
     cur.execute(query, tuple(params))
     rows = cur.fetchall()
@@ -1106,79 +1106,51 @@ def verify_export_csv():
     except ValueError:
         return redirect(url_for("admin", tab="csv-section", csv_error="Invalid date."))
 
+    if bhutan and indian:
+        type_sql = "truck_type IN ('Bhutanese', 'Indian')"
+    elif bhutan:
+        type_sql = "truck_type = 'Bhutanese'"
+    else:
+        type_sql = "truck_type = 'Indian'"
+
     conn = get_db()
     cur = conn.cursor()
-
+    # SI is the save order of every vehicle ever stored, not a restart per download.
     cur.execute(
-        """
-        SELECT id, truck_type, daily_token, load_type, amount_collected, vehicle_number
-        FROM vehicle_qr
+        f"""
+        SELECT si, vehicle_number, wheeler, load_type, ticket_number, amount_collected
+        FROM (
+            SELECT
+                generated_date,
+                truck_type,
+                vehicle_number,
+                wheeler,
+                load_type,
+                ticket_number,
+                amount_collected,
+                ROW_NUMBER() OVER (ORDER BY id) AS si
+            FROM vehicle_qr
+        ) numbered
         WHERE generated_date = %s
-        ORDER BY truck_type, daily_token
+          AND {type_sql}
+        ORDER BY si
         """,
         (d,),
     )
-    detail_all = cur.fetchall()
-    n_bh = sum(1 for r in detail_all if r[1] == "Bhutanese")
-    n_in = sum(1 for r in detail_all if r[1] == "Indian")
-    hide_ov = _fetch_member_hide_override(d)
-    hide_bh, hide_ih = _resolve_hide_counts(n_bh, n_in, d, hide_ov)
-    hidden_ids = _hidden_vehicle_ids_from_rows(detail_all, hide_bh, hide_ih)
-
-    if bhutan and indian:
-        cur.execute(
-            """
-            SELECT id, truck_type, daily_token, vehicle_number, load_type, wheeler, ticket_number, amount_collected
-            FROM vehicle_qr
-            WHERE generated_date = %s
-              AND truck_type IN ('Bhutanese', 'Indian')
-            ORDER BY truck_type, daily_token
-            """,
-            (d,),
-        )
-    elif bhutan:
-        cur.execute(
-            """
-            SELECT id, truck_type, daily_token, vehicle_number, load_type, wheeler, ticket_number, amount_collected
-            FROM vehicle_qr
-            WHERE generated_date = %s AND truck_type = 'Bhutanese'
-            ORDER BY daily_token
-            """,
-            (d,),
-        )
-    else:
-        cur.execute(
-            """
-            SELECT id, truck_type, daily_token, vehicle_number, load_type, wheeler, ticket_number, amount_collected
-            FROM vehicle_qr
-            WHERE generated_date = %s AND truck_type = 'Indian'
-            ORDER BY daily_token
-            """,
-            (d,),
-        )
-
-    all_rows = cur.fetchall()
+    rows = cur.fetchall()
     conn.close()
-
-    rows = []
-    for rid, t_type, _tok, vehicle_number, load_type, wheeler, ticket_number, amount_collected in all_rows:
-        if rid in hidden_ids:
-            continue
-        rows.append((vehicle_number, wheeler, load_type, ticket_number, amount_collected))
 
     output = io.StringIO()
     writer = csv.writer(output)
-    # Serial number instead of token number
     writer.writerow(
         ["Serial number", "Vehicle number", "Wheeler", "Type of load", "Ticket number", "Amount"]
     )
     total_amount = 0.0
-    for idx, r in enumerate(rows, start=1):
-        vehicle_number, wheeler, load_type, ticket_number, amount_collected = r
+    for si, vehicle_number, wheeler, load_type, ticket_number, amount_collected in rows:
         if amount_collected is not None:
             total_amount += float(amount_collected)
         writer.writerow([
-            str(idx),
+            str(si),
             str(vehicle_number) if vehicle_number is not None else "",
             str(wheeler) if wheeler is not None else "",
             str(load_type) if load_type is not None else "",
@@ -1237,7 +1209,7 @@ def export_csv(rows, filename):
     writer = csv.writer(output)
     writer.writerow(
         [
-            "Daily Token",
+            "SI",
             "Vehicle",
             "Truck Type",
             "Wheeler",
@@ -1247,10 +1219,11 @@ def export_csv(rows, filename):
         ]
     )
 
-    for r in rows:
-        # daily_token, vehicle, truck_type, wheeler, load_type, ticket_number, amount[, dates...]
-        row = r[:7]
-        writer.writerow([str(x) if x is not None else "" for x in row])
+    for i, r in enumerate(rows, start=1):
+        # Rows are already ordered by id (entry order).
+        # vehicle, truck_type, wheeler, load_type, ticket_number, amount[, dates...]
+        row = r[:6]
+        writer.writerow([str(i)] + [str(x) if x is not None else "" for x in row])
 
     return send_file(
         io.BytesIO(output.getvalue().encode("utf-8-sig")),
@@ -1273,7 +1246,7 @@ def export_day():
     conn = get_db()
     cur = conn.cursor()
     query = """
-        SELECT daily_token, vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
+        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
         FROM vehicle_qr
         WHERE generated_date = %s
     """
@@ -1281,7 +1254,7 @@ def export_day():
     if truck_type:
         query += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY daily_token"
+    query += " ORDER BY id"
 
     cur.execute(query, tuple(params))
     rows = cur.fetchall()
@@ -1355,7 +1328,7 @@ def export_week():
     conn = get_db()
     cur = conn.cursor()
     query = """
-        SELECT daily_token, vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
+        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
         FROM vehicle_qr
         WHERE generated_date BETWEEN %s AND %s
     """
@@ -1363,7 +1336,7 @@ def export_week():
     if truck_type:
         query += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY generated_date, daily_token"
+    query += " ORDER BY id"
 
     cur.execute(query, tuple(params))
     rows = cur.fetchall()
@@ -1393,7 +1366,7 @@ def export_month():
     conn = get_db()
     cur = conn.cursor()
     query = """
-        SELECT daily_token, vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
+        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
         FROM vehicle_qr
         WHERE generated_date >= %s AND generated_date < %s
     """
@@ -1401,7 +1374,7 @@ def export_month():
     if truck_type:
         query += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY generated_date, daily_token"
+    query += " ORDER BY id"
 
     cur.execute(query, tuple(params))
     rows = cur.fetchall()
