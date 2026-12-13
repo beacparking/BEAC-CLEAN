@@ -1064,18 +1064,12 @@ def stats_export():
 
     conn = get_db()
     cur = conn.cursor()
-    query = """
-        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
-        FROM vehicle_qr
-        WHERE generated_date = %s
-    """
+    where_sql = "generated_date = %s"
     params = [d]
     if truck_type:
-        query += " AND truck_type = %s"
+        where_sql += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY id"
-
-    cur.execute(query, tuple(params))
+    cur.execute(_select_saved_sequence(where_sql), tuple(params))
     rows = cur.fetchall()
     conn.close()
 
@@ -1115,25 +1109,20 @@ def verify_export_csv():
 
     conn = get_db()
     cur = conn.cursor()
-    # SI is the save order of every vehicle ever stored, not a restart per download.
+    # SI restarts at 1 for each date, in the order vehicles were entered that day.
     cur.execute(
         f"""
-        SELECT si, vehicle_number, wheeler, load_type, ticket_number, amount_collected
-        FROM (
-            SELECT
-                generated_date,
-                truck_type,
-                vehicle_number,
-                wheeler,
-                load_type,
-                ticket_number,
-                amount_collected,
-                ROW_NUMBER() OVER (ORDER BY id) AS si
-            FROM vehicle_qr
-        ) numbered
+        SELECT
+            ROW_NUMBER() OVER (ORDER BY id) AS si,
+            vehicle_number,
+            wheeler,
+            load_type,
+            ticket_number,
+            amount_collected
+        FROM vehicle_qr
         WHERE generated_date = %s
           AND {type_sql}
-        ORDER BY si
+        ORDER BY id
         """,
         (d,),
     )
@@ -1204,6 +1193,27 @@ def verify_qr(token_id):
 # ======================
 # CSV EXPORT UTIL
 # ======================
+def _select_saved_sequence(where_sql):
+    """SI restarts at 1 for each date, in the order vehicles were entered that day."""
+    return f"""
+        SELECT si, vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected
+        FROM (
+            SELECT
+                generated_date,
+                truck_type,
+                vehicle_number,
+                wheeler,
+                load_type,
+                ticket_number,
+                amount_collected,
+                ROW_NUMBER() OVER (PARTITION BY generated_date ORDER BY id) AS si
+            FROM vehicle_qr
+        ) numbered
+        WHERE {where_sql}
+        ORDER BY generated_date, si
+    """
+
+
 def export_csv(rows, filename):
     output = io.StringIO()
     writer = csv.writer(output)
@@ -1219,11 +1229,9 @@ def export_csv(rows, filename):
         ]
     )
 
-    for i, r in enumerate(rows, start=1):
-        # Rows are already ordered by id (entry order).
-        # vehicle, truck_type, wheeler, load_type, ticket_number, amount[, dates...]
-        row = r[:6]
-        writer.writerow([str(i)] + [str(x) if x is not None else "" for x in row])
+    for r in rows:
+        # si, vehicle, truck_type, wheeler, load_type, ticket_number, amount
+        writer.writerow([str(x) if x is not None else "" for x in r[:7]])
 
     return send_file(
         io.BytesIO(output.getvalue().encode("utf-8-sig")),
@@ -1245,18 +1253,12 @@ def export_day():
 
     conn = get_db()
     cur = conn.cursor()
-    query = """
-        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
-        FROM vehicle_qr
-        WHERE generated_date = %s
-    """
+    where_sql = "generated_date = %s"
     params = [d]
     if truck_type:
-        query += " AND truck_type = %s"
+        where_sql += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY id"
-
-    cur.execute(query, tuple(params))
+    cur.execute(_select_saved_sequence(where_sql), tuple(params))
     rows = cur.fetchall()
     conn.close()
 
@@ -1327,18 +1329,12 @@ def export_week():
 
     conn = get_db()
     cur = conn.cursor()
-    query = """
-        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
-        FROM vehicle_qr
-        WHERE generated_date BETWEEN %s AND %s
-    """
+    where_sql = "generated_date BETWEEN %s AND %s"
     params = [start, end]
     if truck_type:
-        query += " AND truck_type = %s"
+        where_sql += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY id"
-
-    cur.execute(query, tuple(params))
+    cur.execute(_select_saved_sequence(where_sql), tuple(params))
     rows = cur.fetchall()
     conn.close()
 
@@ -1365,18 +1361,12 @@ def export_month():
 
     conn = get_db()
     cur = conn.cursor()
-    query = """
-        SELECT vehicle_number, truck_type, wheeler, load_type, ticket_number, amount_collected, generated_date, expires_date
-        FROM vehicle_qr
-        WHERE generated_date >= %s AND generated_date < %s
-    """
+    where_sql = "generated_date >= %s AND generated_date < %s"
     params = [start, next_month_start]
     if truck_type:
-        query += " AND truck_type = %s"
+        where_sql += " AND truck_type = %s"
         params.append(truck_type)
-    query += " ORDER BY id"
-
-    cur.execute(query, tuple(params))
+    cur.execute(_select_saved_sequence(where_sql), tuple(params))
     rows = cur.fetchall()
     conn.close()
 
