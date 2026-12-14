@@ -1064,22 +1064,16 @@ def stats_export():
 
     conn = get_db()
     cur = conn.cursor()
-    where_sql = "generated_date = %s"
-    params = [d]
-    if truck_type:
-        where_sql += " AND truck_type = %s"
-        params.append(truck_type)
-    cur.execute(_select_saved_sequence(where_sql), tuple(params))
-    rows = cur.fetchall()
+    rows = _fetch_vehicle_day_rows(cur, d, truck_type)
     conn.close()
 
     if truck_type == "Bhutanese":
-        filename = f"stats_{d}_bhutanese.csv"
+        filename = f"vehicles_{d}_bhutanese.csv"
     elif truck_type == "Indian":
-        filename = f"stats_{d}_indian.csv"
+        filename = f"vehicles_{d}_indian.csv"
     else:
-        filename = f"stats_{d}.csv"
-    return export_csv(rows, filename)
+        filename = f"vehicles_{d}.csv"
+    return _vehicle_day_excel(rows, filename)
 
 
 # ======================
@@ -1101,58 +1095,17 @@ def verify_export_csv():
         return redirect(url_for("admin", tab="csv-section", csv_error="Invalid date."))
 
     if bhutan and indian:
-        type_sql = "truck_type IN ('Bhutanese', 'Indian')"
+        truck_type = None
     elif bhutan:
-        type_sql = "truck_type = 'Bhutanese'"
+        truck_type = "Bhutanese"
     else:
-        type_sql = "truck_type = 'Indian'"
+        truck_type = "Indian"
 
     conn = get_db()
     cur = conn.cursor()
-    # SI restarts at 1 for each date, in the order vehicles were entered that day.
-    cur.execute(
-        f"""
-        SELECT
-            ROW_NUMBER() OVER (ORDER BY id) AS si,
-            vehicle_number,
-            wheeler,
-            load_type,
-            ticket_number,
-            amount_collected
-        FROM vehicle_qr
-        WHERE generated_date = %s
-          AND {type_sql}
-        ORDER BY id
-        """,
-        (d,),
-    )
-    rows = cur.fetchall()
+    rows = _fetch_vehicle_day_rows(cur, d, truck_type)
     conn.close()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(
-        ["Serial number", "Vehicle number", "Wheeler", "Type of load", "Ticket number", "Amount"]
-    )
-    total_amount = 0.0
-    for si, vehicle_number, wheeler, load_type, ticket_number, amount_collected in rows:
-        if amount_collected is not None:
-            total_amount += float(amount_collected)
-        writer.writerow([
-            str(si),
-            str(vehicle_number) if vehicle_number is not None else "",
-            str(wheeler) if wheeler is not None else "",
-            str(load_type) if load_type is not None else "",
-            str(ticket_number) if ticket_number is not None else "",
-            str(amount_collected) if amount_collected is not None else "",
-        ])
-    writer.writerow(["", "", "", "", "Total amount collected", f"{total_amount:.2f}"])
-    return send_file(
-        io.BytesIO(output.getvalue().encode("utf-8-sig")),
-        mimetype="text/csv",
-        as_attachment=True,
-        download_name=f"vehicles_{d}.csv",
-    )
+    return _vehicle_day_excel(rows, f"vehicles_{d}.csv")
 
 
 # ======================
@@ -1193,6 +1146,56 @@ def verify_qr(token_id):
 # ======================
 # CSV EXPORT UTIL
 # ======================
+def _fetch_vehicle_day_rows(cur, d, truck_type=None):
+    """One date's vehicles in entry order. Serial number restarts at 1 for that date."""
+    query = """
+        SELECT
+            ROW_NUMBER() OVER (ORDER BY id) AS si,
+            vehicle_number,
+            wheeler,
+            load_type,
+            ticket_number,
+            amount_collected
+        FROM vehicle_qr
+        WHERE generated_date = %s
+    """
+    params = [d]
+    if truck_type:
+        query += " AND truck_type = %s"
+        params.append(truck_type)
+    query += " ORDER BY id"
+    cur.execute(query, tuple(params))
+    return cur.fetchall()
+
+
+def _vehicle_day_excel(rows, filename):
+    """Same columns as the admin Download Excel file."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        ["Serial number", "Vehicle number", "Wheeler", "Type of load", "Ticket number", "Amount"]
+    )
+    total_amount = 0.0
+    for si, vehicle_number, wheeler, load_type, ticket_number, amount_collected in rows:
+        if amount_collected is not None:
+            total_amount += float(amount_collected)
+        writer.writerow([
+            str(si),
+            str(vehicle_number) if vehicle_number is not None else "",
+            str(wheeler) if wheeler is not None else "",
+            str(load_type) if load_type is not None else "",
+            str(ticket_number) if ticket_number is not None else "",
+            str(amount_collected) if amount_collected is not None else "",
+        ])
+    writer.writerow(["", "", "", "", "Total amount collected", f"{total_amount:.2f}"])
+    return send_file(
+        io.BytesIO(output.getvalue().encode("utf-8-sig")),
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
 def _select_saved_sequence(where_sql):
     """SI restarts at 1 for each date, in the order vehicles were entered that day."""
     return f"""
