@@ -229,10 +229,10 @@ def _member_hide_sets(for_date):
 # ======================
 ADMIN_USERNAME = "admin"
 ADMIN_PASSWORD = "admin123"
-STATS_USERNAME = "620443"
-STATS_PASSWORD = "620443"
-MEMBERS_USERNAME = "member"
-MEMBERS_PASSWORD = "member"
+STATS_USERNAME = "yeshi"
+STATS_PASSWORD = "yeshi"
+MEMBERS_USERNAME = "bea"
+MEMBERS_PASSWORD = "bea"
 
 
 @app.route("/")
