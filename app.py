@@ -703,6 +703,8 @@ def admin():
             "total": total_today,
             "bhutanese": bhutanese_today,
             "indian": indian_today,
+            "unpaid": len(unpaid_rows),
+            "paid": total_today - len(unpaid_rows),
         },
         last_entries=last_entries,
         unpaid_bhutanese=unpaid_bhutanese,
@@ -954,12 +956,25 @@ def members():
         member_detail_rows, hidden_ids
     )
     amount_total_display = amount_bhutanese_display + amount_indian_display
+    visible_rows = [
+        r
+        for r in member_detail_rows
+        if r[0] not in hidden_ids and r[1] in ("Bhutanese", "Indian")
+    ]
+    unpaid_count = sum(
+        1
+        for r in visible_rows
+        if r[4] is None or float(r[4]) <= 0
+    )
+    paid_count = len(visible_rows) - unpaid_count
 
     return render_template(
         "members.html",
         members_date=members_date,
         bhutanese=bhutan_display,
         indian=indian_display,
+        paid=paid_count,
+        unpaid=unpaid_count,
         indian_actual=indian_actual,
         amount_total=amount_total_display,
         amount_bhutanese=amount_bhutanese_display,
