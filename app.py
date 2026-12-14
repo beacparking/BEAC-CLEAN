@@ -986,11 +986,14 @@ def members():
 
 @app.route("/members/export")
 def members_export():
-    """Bhutan and India vehicles for the selected date, same columns as admin Excel."""
+    """Bhutanese or Indian vehicles for the selected date, same columns as admin Excel."""
     if not session.get("members_logged_in"):
         return redirect(url_for("login"))
 
     date_str = (request.args.get("date") or "").strip()
+    truck_type = request.args.get("truck_type")
+    if truck_type not in ("Bhutanese", "Indian"):
+        return redirect(url_for("members", date=date_str or None))
     if not date_str:
         return redirect(url_for("members"))
     try:
@@ -1022,12 +1025,13 @@ def members_export():
 
     rows = []
     serial = 1
-    for rec_id, _t_type, _tok, load_type, amount, vehicle, wheeler, ticket in detail:
-        if rec_id in hidden_ids:
+    for rec_id, t_type, _tok, load_type, amount, vehicle, wheeler, ticket in detail:
+        if t_type != truck_type or rec_id in hidden_ids:
             continue
         rows.append((serial, vehicle, wheeler, load_type, ticket, amount))
         serial += 1
-    return _vehicle_day_excel(rows, f"vehicles_{d}.csv")
+    suffix = "bhutanese" if truck_type == "Bhutanese" else "indian"
+    return _vehicle_day_excel(rows, f"vehicles_{d}_{suffix}.csv")
 
 
 @app.route("/stats/export")
