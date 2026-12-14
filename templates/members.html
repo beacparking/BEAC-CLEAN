@@ -29,7 +29,9 @@
     <label for="members-date">Select date</label>
     <input type="date" name="date" id="members-date" value="{{ members_date.isoformat() }}" required>
     <button type="submit">Show</button>
+    <button type="submit" formaction="{{ url_for('members_export') }}">Download Excel</button>
 </form>
+<p class="verify-csv-note">Excel includes Bhutan and India vehicles for the selected date. Columns: Serial number, Vehicle number, Wheeler, Type of load, Ticket number, Amount.</p>
 
 <div class="qr-box">
     <div class="members-amount-equation stats-vehicle-equation" role="group" aria-label="Truck counts">

@@ -984,6 +984,52 @@ def members():
     )
 
 
+@app.route("/members/export")
+def members_export():
+    """Bhutan and India vehicles for the selected date, same columns as admin Excel."""
+    if not session.get("members_logged_in"):
+        return redirect(url_for("login"))
+
+    date_str = (request.args.get("date") or "").strip()
+    if not date_str:
+        return redirect(url_for("members"))
+    try:
+        d = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return redirect(url_for("members"))
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT id, truck_type, daily_token, load_type, amount_collected, vehicle_number,
+               wheeler, ticket_number
+        FROM vehicle_qr
+        WHERE generated_date = %s
+          AND truck_type IN ('Bhutanese', 'Indian')
+        ORDER BY id
+        """,
+        (d,),
+    )
+    detail = cur.fetchall()
+    conn.close()
+
+    n_bh = sum(1 for r in detail if r[1] == "Bhutanese")
+    n_in = sum(1 for r in detail if r[1] == "Indian")
+    hide_ov = _fetch_member_hide_override(d)
+    hide_bh, hide_ih = _resolve_hide_counts(n_bh, n_in, d, hide_ov)
+    hidden_ids = _hidden_vehicle_ids_from_rows(detail, hide_bh, hide_ih)
+
+    rows = []
+    serial = 1
+    for rec_id, _t_type, _tok, load_type, amount, vehicle, wheeler, ticket in detail:
+        if rec_id in hidden_ids:
+            continue
+        rows.append((serial, vehicle, wheeler, load_type, ticket, amount))
+        serial += 1
+    return _vehicle_day_excel(rows, f"vehicles_{d}.csv")
+
+
 @app.route("/stats/export")
 def stats_export():
     if not (session.get("stats_logged_in") or session.get("logged_in")):
