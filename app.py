@@ -33,6 +33,64 @@ def get_db():
     return psycopg2.connect(DATABASE_URL)
 
 
+# One-time correction: these 15 Dec 2026 rows were entered on the wrong day.
+# Moving generated_date updates admin, Members, statistics, Excel, and counts together.
+_VEHICLES_MOVE_TO_DEC14 = (
+    ("Bhutanese", "BP-2A-7019 CWT", "274"),
+    ("Indian", "WB-73N-0696", "312"),
+    ("Indian", "WB-69C-3514", "318"),
+    ("Indian", "WB-73V-6481", "158"),
+    ("Indian", "JH-16K-5201", "159"),
+    ("Indian", "JH-16J-8834", "160"),
+    ("Indian", "JH-16J-9751", "161"),
+)
+_vehicles_moved_to_dec14 = False
+
+
+def _move_selected_vehicles_to_dec14():
+    global _vehicles_moved_to_dec14
+    if _vehicles_moved_to_dec14 or not DATABASE_URL:
+        return
+    conn = None
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        for truck_type, vehicle, ticket in _VEHICLES_MOVE_TO_DEC14:
+            cur.execute("SAVEPOINT move_one")
+            try:
+                cur.execute(
+                    """
+                    UPDATE vehicle_qr
+                    SET generated_date = DATE '2026-12-14',
+                        expires_date = DATE '2026-12-16'
+                    WHERE generated_date = DATE '2026-12-15'
+                      AND truck_type = %s
+                      AND btrim(vehicle_number) = %s
+                      AND btrim(COALESCE(ticket_number, '')) = %s
+                    """,
+                    (truck_type, vehicle, ticket),
+                )
+                cur.execute("RELEASE SAVEPOINT move_one")
+            except psycopg2.Error:
+                cur.execute("ROLLBACK TO SAVEPOINT move_one")
+        conn.commit()
+        _vehicles_moved_to_dec14 = True
+    except Exception:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+@app.before_request
+def _apply_vehicle_date_correction():
+    _move_selected_vehicles_to_dec14()
+
+
 @app.context_processor
 def inject_public_base_url():
     return {"public_base_url": BASE_URL}
